@@ -92,9 +92,8 @@ static esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t callback_id,
 
 /* ================================================================== */
 /*                        BOUTON (GPIO9 BOOT)                         */
-/*  1 appui court  = toggle on/off                                    */
-/*  2 appuis courts = re-join reseau (network steering)               */
-/*  appui long >3s  = factory reset                                   */
+/*  appui court  = toggle on/off (instantane)                         */
+/*  appui long >5s = factory reset                                    */
 /* ================================================================== */
 
 static void send_toggle_command(void)
@@ -107,14 +106,6 @@ static void send_toggle_command(void)
     esp_zb_zcl_on_off_cmd_req(&cmd_req);
     esp_zb_lock_release();
     ESP_LOGI(TAG, "Toggle envoye");
-}
-
-static void request_network_steering(void)
-{
-    ESP_LOGI(TAG, "Double appui -> network steering");
-    esp_zb_lock_acquire(portMAX_DELAY);
-    esp_zb_bdb_start_top_level_commissioning(ESP_ZB_BDB_MODE_NETWORK_STEERING);
-    esp_zb_lock_release();
 }
 
 static void request_factory_reset(void)
@@ -158,28 +149,11 @@ static void button_task(void *pvParameters)
         /* Mesure la duree de l'appui */
         uint32_t press_duration = wait_for_release();
 
-        /* --- Appui long --- */
         if (press_duration >= BUTTON_LONG_PRESS_MS) {
             request_factory_reset();
-            continue;
+        } else {
+            send_toggle_command();
         }
-
-        /* --- Appui court : attendre un eventuel 2e appui --- */
-        /* Vide le semaphore */
-        while (xSemaphoreTake(s_button_sem, 0) == pdTRUE) {}
-
-        if (xSemaphoreTake(s_button_sem, pdMS_TO_TICKS(BUTTON_DOUBLE_PRESS_MS)) == pdTRUE) {
-            /* 2e front descendant recu dans le delai */
-            vTaskDelay(pdMS_TO_TICKS(BUTTON_DEBOUNCE_MS));
-            if (gpio_get_level(BUTTON_GPIO) == 0) {
-                wait_for_release();
-                request_network_steering();
-                continue;
-            }
-        }
-
-        /* --- Simple appui --- */
-        send_toggle_command();
     }
 }
 

@@ -6,8 +6,7 @@
 /* -------- GPIO bouton BOOT sur ESP32-H2 Super Mini -------- */
 #define BUTTON_GPIO             GPIO_NUM_9
 #define BUTTON_DEBOUNCE_MS      50
-#define BUTTON_LONG_PRESS_MS    3000    /* appui long = factory reset */
-#define BUTTON_DOUBLE_PRESS_MS  400     /* delai max entre 2 appuis */
+#define BUTTON_LONG_PRESS_MS    5000    /* appui long >5s = factory reset */
 
 /* -------- Zigbee endpoint -------- */
 #define SWITCH_ENDPOINT         1

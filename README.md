@@ -7,9 +7,10 @@ Un seul bouton (BOOT / GPIO9) permet de contrôler un appareil Zigbee bindé (la
 
 | Action | Comportement |
 |---|---|
-| **1 appui court** | Toggle On/Off sur l'appareil bindé |
-| **2 appuis rapides** | Re-join réseau (Network Steering) |
-| **Appui long (>3s)** | Factory Reset (quitte le réseau, efface la config) |
+| **Appui court** | Toggle On/Off (instantané) |
+| **Appui long (>5s)** | Factory Reset (quitte le réseau, efface la config) |
+
+Le Network Steering (rejoindre un réseau) se fait **automatiquement au démarrage** si le device n'est pas connecté.
 
 ## Matériel
 
@@ -46,8 +47,7 @@ Un seul bouton (BOOT / GPIO9) permet de contrôler un appareil Zigbee bindé (la
 |---|---|---|
 | `BUTTON_GPIO` | GPIO9 | Bouton BOOT |
 | `BUTTON_DEBOUNCE_MS` | 50 ms | Anti-rebond |
-| `BUTTON_DOUBLE_PRESS_MS` | 400 ms | Fenêtre double-clic |
-| `BUTTON_LONG_PRESS_MS` | 3000 ms | Seuil appui long |
+| `BUTTON_LONG_PRESS_MS` | 5000 ms | Seuil appui long (factory reset) |
 
 Ces valeurs sont modifiables dans `main/esp_zb_switch.h`.
 
