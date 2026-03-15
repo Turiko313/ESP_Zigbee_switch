@@ -1,0 +1,24 @@
+# Build
+build/
+out/
+
+# ESP-IDF managed components
+managed_components/
+
+# ESP-IDF config generated
+sdkconfig
+sdkconfig.old
+
+# Dependencies lock
+dependencies.lock
+
+# Visual Studio
+.vs/
+*.suo
+*.user
+*.sln.docstates
+
+# CMake
+CMakeFiles/
+cmake_install.cmake
+CMakeCache.txt

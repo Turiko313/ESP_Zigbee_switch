@@ -1,0 +1,16 @@
+# ESP32-H2 Zigbee On/Off Switch – sdkconfig defaults
+
+# Target
+CONFIG_IDF_TARGET="esp32h2"
+
+# Zigbee
+CONFIG_ZB_ENABLED=y
+CONFIG_ZB_ZED=y
+CONFIG_ZB_RADIO_NATIVE=y
+
+# Partition table
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# Log level
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
