@@ -1,8 +1,9 @@
 /*
- * ESP Zigbee On/Off Switch – ESP32-H2 Super Mini
+ * ESP Zigbee On/Off Light – ESP32-H2 Super Mini
  *
- * Bouton BOOT (GPIO9) = toggle on/off
- * End Device Zigbee HA On/Off Switch
+ * Bouton BOOT (GPIO9) = toggle local + factory reset (>5s)
+ * LED/MOSFET (GPIO8)  = sortie on/off
+ * HA voit un bouton on/off qui commande les LEDs
  */
 
 #include <string.h>
@@ -16,8 +17,31 @@
 #include "ha/esp_zigbee_ha_standard.h"
 #include "esp_zb_switch.h"
 
-static const char *TAG = "ESP_ZB_SWITCH";
+static const char *TAG = "ESP_ZB_LIGHT";
 static SemaphoreHandle_t s_button_sem = NULL;
+
+/* ================================================================== */
+/*                          LED / MOSFET                              */
+/* ================================================================== */
+
+static void led_set(bool on)
+{
+    gpio_set_level(LED_GPIO, on ? 1 : 0);
+    ESP_LOGI(TAG, "LED %s", on ? "ON" : "OFF");
+}
+
+static void led_init(void)
+{
+    gpio_config_t io_conf = {
+        .pin_bit_mask = (1ULL << LED_GPIO),
+        .mode         = GPIO_MODE_OUTPUT,
+        .pull_up_en   = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type    = GPIO_INTR_DISABLE,
+    };
+    ESP_ERROR_CHECK(gpio_config(&io_conf));
+    led_set(false);
+}
 
 /* ================================================================== */
 /*                          ZIGBEE CALLBACKS                          */
@@ -75,16 +99,29 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
     }
 }
 
-/* -------- action handler (réponses ZCL) -------- */
+/* -------- action handler (commandes recues de HA) -------- */
 static esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t callback_id,
                                    const void *message)
 {
     switch (callback_id) {
+    case ESP_ZB_CORE_SET_ATTR_VALUE_CB_ID: {
+        const esp_zb_zcl_set_attr_value_message_t *msg = message;
+        if (msg->info.cluster == ESP_ZB_ZCL_CLUSTER_ID_ON_OFF) {
+            bool on_off = *(bool *)msg->attribute.data.value;
+            ESP_LOGI(TAG, "HA -> On/Off = %s", on_off ? "ON" : "OFF");
+            led_set(on_off);
+        }
+        break;
+    }
+    case ESP_ZB_CORE_BASIC_RESET_TO_FACTORY_RESET_CB_ID:
+        ESP_LOGW(TAG, "HA -> Factory Reset");
+        esp_zb_factory_reset();
+        break;
     case ESP_ZB_CORE_CMD_DEFAULT_RESP_CB_ID:
         ESP_LOGD(TAG, "Default response recu");
         break;
     default:
-        ESP_LOGW(TAG, "Action callback non geree: 0x%x", callback_id);
+        ESP_LOGD(TAG, "Action callback non geree: 0x%x", callback_id);
         break;
     }
     return ESP_OK;
@@ -92,20 +129,28 @@ static esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t callback_id,
 
 /* ================================================================== */
 /*                        BOUTON (GPIO9 BOOT)                         */
-/*  appui court  = toggle on/off (instantane)                         */
+/*  appui court  = toggle on/off local + mise a jour HA               */
 /*  appui long >5s = factory reset                                    */
 /* ================================================================== */
 
-static void send_toggle_command(void)
+static void toggle_light(void)
 {
-    esp_zb_zcl_on_off_cmd_t cmd_req;
-    cmd_req.zcl_basic_cmd.src_endpoint = SWITCH_ENDPOINT;
-    cmd_req.address_mode = ESP_ZB_APS_ADDR_MODE_DST_ADDR_ENDP_NOT_PRESENT;
-    cmd_req.on_off_cmd_id = ESP_ZB_ZCL_CMD_ON_OFF_TOGGLE_ID;
     esp_zb_lock_acquire(portMAX_DELAY);
-    esp_zb_zcl_on_off_cmd_req(&cmd_req);
+    /* Lire l'etat actuel et l'inverser */
+    esp_zb_zcl_attr_t *attr = esp_zb_zcl_get_attribute(
+        LIGHT_ENDPOINT, ESP_ZB_ZCL_CLUSTER_ID_ON_OFF,
+        ESP_ZB_ZCL_CLUSTER_SERVER_ROLE,
+        ESP_ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID);
+    if (attr) {
+        bool val = !(*(bool *)attr->data_p);
+        esp_zb_zcl_set_attribute_val(
+            LIGHT_ENDPOINT, ESP_ZB_ZCL_CLUSTER_ID_ON_OFF,
+            ESP_ZB_ZCL_CLUSTER_SERVER_ROLE,
+            ESP_ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID, &val, false);
+        led_set(val);
+    }
     esp_zb_lock_release();
-    ESP_LOGI(TAG, "Toggle envoye");
+    ESP_LOGI(TAG, "Toggle local");
 }
 
 static void request_factory_reset(void)
@@ -123,7 +168,6 @@ static void IRAM_ATTR button_isr_handler(void *arg)
     portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
 }
 
-/* Attend le relachement du bouton, retourne la duree d'appui en ms */
 static uint32_t wait_for_release(void)
 {
     TickType_t start = xTaskGetTickCount();
@@ -140,19 +184,17 @@ static void button_task(void *pvParameters)
             continue;
         }
 
-        /* Debounce */
         vTaskDelay(pdMS_TO_TICKS(BUTTON_DEBOUNCE_MS));
         if (gpio_get_level(BUTTON_GPIO) != 0) {
-            continue;   /* faux declenchement */
+            continue;
         }
 
-        /* Mesure la duree de l'appui */
         uint32_t press_duration = wait_for_release();
 
         if (press_duration >= BUTTON_LONG_PRESS_MS) {
             request_factory_reset();
         } else {
-            send_toggle_command();
+            toggle_light();
         }
     }
 }
@@ -183,7 +225,6 @@ static void button_init(void)
 
 static void esp_zb_task(void *pvParameters)
 {
-    /* Config reseau : End Device */
     esp_zb_cfg_t zb_nwk_cfg = {
         .esp_zb_role = ESP_ZB_DEVICE_TYPE_ED,
         .install_code_policy = INSTALLCODE_POLICY_ENABLE,
@@ -194,11 +235,11 @@ static void esp_zb_task(void *pvParameters)
     };
     esp_zb_init(&zb_nwk_cfg);
 
-    /* Creer l'endpoint On/Off Switch (profil HA) */
-    esp_zb_on_off_switch_cfg_t switch_cfg = ESP_ZB_DEFAULT_ON_OFF_SWITCH_CONFIG();
-    esp_zb_ep_list_t *esp_zb_on_off_switch_ep = esp_zb_on_off_switch_ep_create(
-        SWITCH_ENDPOINT, &switch_cfg);
-    esp_zb_device_register(esp_zb_on_off_switch_ep);
+    /* Creer un endpoint On/Off Light HA (On/Off server) */
+    esp_zb_on_off_light_cfg_t light_cfg = ESP_ZB_DEFAULT_ON_OFF_LIGHT_CONFIG();
+    esp_zb_ep_list_t *ep_list = esp_zb_on_off_light_ep_create(
+        LIGHT_ENDPOINT, &light_cfg);
+    esp_zb_device_register(ep_list);
 
     esp_zb_core_action_handler_register(zb_action_handler);
     esp_zb_set_primary_network_channel_set(ESP_ZB_TRANSCEIVER_ALL_CHANNELS_MASK);
@@ -225,7 +266,7 @@ void app_main(void)
     ESP_ERROR_CHECK(nvs_flash_init());
     ESP_ERROR_CHECK(esp_zb_platform_config(&config));
 
-    /* Init bouton avant la stack Zigbee */
+    led_init();
     button_init();
 
     xTaskCreate(esp_zb_task, "esp_zb_task", 4096, NULL, 5, NULL);

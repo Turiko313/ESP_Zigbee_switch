@@ -1,14 +1,15 @@
-# ESP Zigbee On/Off Switch — ESP32-H2 Super Mini
+# ESP Zigbee On/Off Light — ESP32-H2 Super Mini
 
-Switch Zigbee On/Off basé sur le profil **HA (Home Automation)** pour l'**ESP32-H2 Super Mini**.
-Un seul bouton (BOOT / GPIO9) permet de contrôler un appareil Zigbee bindé (lampe, prise, etc.).
+Lumière Zigbee On/Off basée sur le profil **HA (Home Automation)** pour l'**ESP32-H2 Super Mini**.
+HA affiche un **bouton on/off** qui commande directement une sortie GPIO (MOSFET → LEDs).
 
 ## Fonctionnalités
 
 | Action | Comportement |
 |---|---|
-| **Appui court** | Toggle On/Off (instantané) |
-| **Appui long (>5s)** | Factory Reset (quitte le réseau, efface la config) |
+| **Bouton on/off dans HA** | Allume / éteint les LEDs via le MOSFET |
+| **Bouton physique (GPIO9)** | Toggle on/off local (synchronisé avec HA) |
+| **Appui long >5s (GPIO9)** | Factory Reset (quitte le réseau, efface la config) |
 
 Le Network Steering (rejoindre un réseau) se fait **automatiquement au démarrage** si le device n'est pas connecté.
 
@@ -16,6 +17,21 @@ Le Network Steering (rejoindre un réseau) se fait **automatiquement au démarra
 
 - **ESP32-H2 Super Mini** (radio 802.15.4 native)
 - Bouton BOOT sur **GPIO9** (actif bas, pull-up interne)
+- MOSFET + LEDs sur **GPIO8** (sortie, actif haut) — *modifiable dans le header*
+
+## Câblage
+
+```
+ESP32-H2 Super Mini
+┌──────────┐
+│     GPIO8 ├──── Gate MOSFET ──── LEDs
+│          │
+│     GPIO9 ├──── Bouton BOOT (intégré)
+│          │
+│      GND  ├──── Source MOSFET / LEDs GND
+│      3V3  ├──── Alimentation
+└──────────┘
+```
 
 ## Architecture du projet
 
@@ -36,15 +52,16 @@ Le Network Steering (rejoindre un réseau) se fait **automatiquement au démarra
 |---|---|
 | Rôle | End Device (ZED) |
 | Profil | HA (Home Automation) |
-| Device type | On/Off Switch |
+| Device type | On/Off Light |
 | Endpoint | 1 |
 | Canaux | 11–26 (tous) |
 | Radio | Native 802.15.4 |
 
-## Paramètres bouton
+## Paramètres
 
 | Define | Valeur | Description |
 |---|---|---|
+| `LED_GPIO` | GPIO8 | Sortie MOSFET / LEDs |
 | `BUTTON_GPIO` | GPIO9 | Bouton BOOT |
 | `BUTTON_DEBOUNCE_MS` | 50 ms | Anti-rebond |
 | `BUTTON_LONG_PRESS_MS` | 5000 ms | Seuil appui long (factory reset) |
@@ -81,12 +98,8 @@ idf.py -p /dev/ttyUSB0 flash monitor
 1. **Flasher** le firmware sur l'ESP32-H2 Super Mini
 2. **Ouvrir le réseau** sur votre coordinateur (Zigbee2MQTT, ZHA, deCONZ, etc.)
 3. L'ESP32-H2 rejoint automatiquement le réseau (Network Steering)
-4. **Créer un binding** entre le switch (endpoint 1, cluster On/Off) et l'appareil cible
-5. **Appuyer** sur le bouton BOOT pour envoyer un toggle
-
-### Exemple Zigbee2MQTT
-
-Dans l'interface Zigbee2MQTT, aller dans l'onglet **Bind** du switch et le binder au device cible sur le cluster `genOnOff`.
+4. Le device apparaît comme une **lumière on/off** avec un bouton toggle dans HA
+5. Appuyer dans HA ou sur le bouton physique pour allumer/éteindre les LEDs
 
 ## Licence
 
